@@ -11,12 +11,14 @@ It's plain HTML, CSS and JavaScript, with no build step. All data stays on the p
 | `app.js` | Core: accounts, transactions, Home, History, Reports, Settings |
 | `plan.js` | Bills tab: recurring bills/income, debts & loans |
 | `docs.js` | Docs tab: invoices & receipts, year-end pack, full backup/restore |
+| `import.js` | Import scanned bills (.zip) and the Accept / Reject review screen |
 | `security.js` | PIN lock, start-up |
 | `db.js` | Document storage (IndexedDB), zip, image compression |
 | `sw.js` | Service worker that makes the app work offline |
 | `manifest.webmanifest` | App name, icons and colours, used for "Install" and the APK |
 | `icons/` | App icons (cube-B mark) |
 | `tools/make-icons.html` | Regenerates the PNG icons from `icons/logo.svg` |
+| `tools/make_import_pack.py` | Turns a folder of scanned bills + `bills_summary.csv` into `berix-import.zip` |
 
 ## 1. Put it online (GitHub Pages, free)
 1. On github.com, click **New repository**, name it `berix-ledger`, choose **Public**, then click **Create**.
@@ -45,6 +47,15 @@ You don't need to rebuild the APK for normal updates. The APK just opens the web
 ## 4. Backups (important)
 Your data lives only on the phone. In **Settings** (gear icon, top right), tap **Back up now** and save the .zip to Google Drive. It includes all documents. The app reminds you every 7 days by default.
 **Restore backup** loads a backup file (.zip with documents, or older .json) onto a new phone.
+
+## Importing scanned bills (v1.2)
+1. On the PC, in the folder with `bills_summary.csv` and the `bills` folder:
+   `pip install pypdf` (once), then `python make_import_pack.py --own "Your Company"`.
+   It writes `berix-import.zip`: the PDFs, plus a title, short description, euro amount (ECB rate of the bill's date) and duplicate flags for each bill. Everything is read on the PC; only dates and currency codes go to the ECB rates service (`--no-rates` skips it).
+2. Copy the zip to the phone. In the app: **Docs → Import bills**, choose which account each Gmail address belongs to, and check the **Balances start on** date.
+3. **Review**: each bill has **Accept** (adds the expense or income with the PDF attached; offers to link to a matching transaction you already typed) and **Reject**. Likely duplicates (invoice + receipt of the same payment) are marked, and can be rejected in one tap. Importing the same zip again skips bills already imported.
+
+**Balances start on** (Settings → Accounts): transactions dated before it count in Reports and profit but do not change balances, because your starting balances already include them. They show a REPORT ONLY tag.
 
 ## What's new in v1.1
 - **Bills tab**: recurring bills and income (rent, salaries, subscriptions, loan payments). Due ones show on Home; paying one opens the add sheet pre-filled so you confirm the real amount with one tap. To make any expense repeat, tap **↻ Once** in the add sheet.

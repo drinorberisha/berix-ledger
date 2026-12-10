@@ -2,7 +2,7 @@
    All data stays on this device: ledger in localStorage, documents in IndexedDB. */
 'use strict';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const KEY = 'berix-ledger';
 const DAY = 864e5;
 
@@ -49,7 +49,7 @@ function defaultState() {
     taxCats: ['Taxes', 'VAT'],
     recurring: [],
     debts: [],
-    settings: { theme: 'dark', fmt: 'eu', lastAcc: {}, lastBackupAt: null, backupEvery: 7, pinHash: null, pinSalt: null, lockAfter: 60 },
+    settings: { theme: 'dark', fmt: 'eu', lastAcc: {}, lastBackupAt: null, backupEvery: 7, pinHash: null, pinSalt: null, lockAfter: 60, balStart: null },
   };
 }
 function migrate(s) {
@@ -160,7 +160,9 @@ function balances() {
   const b = {};
   S.accounts.forEach((a) => (b[a.id] = a.opening || 0));
   const add = (id, v) => { if (id in b) b[id] += v; };
+  const start = S.settings.balStart;
   for (const t of S.tx) {
+    if (start && t.date < start) continue; // already inside the starting balances
     if (t.kind === 'income') add(t.acc, t.amt);
     else if (t.kind === 'expense') add(t.acc, -t.amt);
     else if (t.kind === 'transfer') { add(t.acc, -t.amt); add(t.to, t.amt); }
@@ -258,7 +260,7 @@ function txRow(t, ctxAcc) {
   return `<button class="row" data-act="edit" data-id="${t.id}">
     <span class="mark k-${t.kind}">${mark}</span>
     <span class="grow"><div class="title">${esc(txTitle(t))}${hasDoc}${isTaxCat(t.cat) ? ' <span class="tag">TAX</span>' : ''}</div>
-    <div class="sub">${shortDate(t.date)} · ${where}${extra ? ' · ' + extra : ''}</div></span>
+    <div class="sub">${shortDate(t.date)} · ${where}${extra ? ' · ' + extra : ''}${S.settings.balStart && t.date < S.settings.balStart ? ' · <span class="tag" title="Before balances start: counts in reports only">REPORT ONLY</span>' : ''}</div></span>
     <span class="amt ${cls}">${amt}</span></button>`;
 }
 function accRow(a, bal) {
@@ -279,10 +281,12 @@ function vHome() {
   const last = S.settings.lastBackupAt;
   const needBackup = (S.tx.length >= 3 || DOCS.length) && (!last || Date.now() - last > S.settings.backupEvery * DAY);
   const inbox = DOCS.filter((d) => d.inbox).length;
+  const toReview = typeof reviewCounts === 'function' ? reviewCounts().pending : 0;
   const tile = (label, v, type) => `<button class="tile t-${type}" data-act="goType" data-type="${type}"><div class="label">${label}</div><b class="${v < 0 ? 'exp' : ''}">${fmtTile(v)}</b></button>`;
   return `
   ${needBackup ? `<div class="card banner"><p>${last ? `No backup in ${Math.floor((Date.now() - last) / DAY)} days.` : 'No backup yet.'} Save one to Google Drive so you never lose data.</p><button class="btn small amber" data-act="backup">Back up</button></div>` : ''}
   ${inbox ? `<button class="card banner" data-act="go" data-view="docs"><p><b>${inbox} new document${inbox > 1 ? 's' : ''}</b> to sort in Docs.</p><span class="link">Open</span></button>` : ''}
+  ${toReview ? `<button class="card banner" data-act="go" data-view="review"><p><b>${toReview} imported bill${toReview > 1 ? 's' : ''}</b> to accept or reject.</p><span class="link">Review</span></button>` : ''}
   <section class="card hero">
     <div class="label">Total money // all accounts</div>
     <div class="big ${all < 0 ? 'exp' : ''}">${fmt(all)}</div>
@@ -464,6 +468,10 @@ function vSettings() {
     <div class="sec-head"><span class="label">Accounts</span><button class="link" data-act="openings">Starting balances</button></div>
     <div class="card list">${accsSorted(true).map((a) => `<button class="row t-${a.type}" data-act="editAcc" data-id="${a.id}"><span class="dot"></span><span class="grow"><div class="title">${esc(a.name)}${a.archived ? ' <span class="label">(hidden)</span>' : ''}</div><div class="sub">${TYPE_LABEL[a.type].toUpperCase()} // START ${fmt(a.opening)}</div></span><span class="amt">${fmt(b[a.id])}</span></button>`).join('')}
     <button class="row" data-act="editAcc" data-id=""><span class="mark">+</span><span class="grow title">Add account</span></button></div>
+    <div class="card stack" style="margin-top:10px">
+      <div class="field"><span class="label">Balances start on</span><input type="date" class="input" id="balStartIn" value="${st.balStart || ''}" /></div>
+      <p class="note">The day you typed your starting balances. Older transactions (like imported bills) count in Reports and profit but do not change balances, because the starting balances already include them.${st.balStart ? '' : ' Not set: every transaction changes balances.'}</p>
+    </div>
   </section>
   <section class="card">
     <div class="label">Expense categories // tap to edit</div>${catBlock('expense')}
@@ -503,7 +511,7 @@ function render() {
   const withActions = UI.view === 'home' || UI.view === 'history';
   $('#actions').hidden = !withActions;
   $('#view').classList.toggle('no-actions', !withActions);
-  $$('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === UI.view));
+  $$('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === (UI.view === 'review' ? 'docs' : UI.view)));
   $('#gearBtn').classList.toggle('on', UI.view === 'settings');
   $('#view').innerHTML = VIEWS[UI.view]();
   if (UI.view === 'history') $('#histResults').innerHTML = histResultsHTML();
@@ -1028,6 +1036,9 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const fn = ACT[el.dataset.act];
   if (fn) { e.preventDefault(); fn(el, e); }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'balStartIn') { S.settings.balStart = e.target.value || null; save(); render(); toast('Balances start ' + (S.settings.balStart ? 'on ' + shortDate(S.settings.balStart) : ': not set')); }
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'searchIn') {

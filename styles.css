@@ -353,3 +353,20 @@ html.locked header.top, html.locked main, html.locked .dock { visibility: hidden
 
 .tile { padding: 10px 8px; }
 .tile b { font-size: min(15px, 3.9vw); }
+
+/* ---------- v1.2: imported bills review ---------- */
+.rv-card { display: flex; flex-direction: column; gap: 8px; }
+.rv-card.done { gap: 6px; }
+.rv-card .list { padding: 0; }
+.rv-head b { font: 600 16px/1.3 var(--f-display); word-break: break-word; }
+.rv-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rv-dup { border-left: 2px solid var(--accent-highlight); padding-left: 8px; }
+.rv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rv-grid .input { min-width: 0; height: 42px; font-size: 14px; }
+.rv-actions { display: flex; align-items: center; gap: 8px; }
+.rv-actions .btn { flex: 1; min-width: 0; padding: 0 8px; }
+.rv-actions .btn.amber { flex: 1.4; }
+.rv-actions .label.grow { flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg.small button { height: 34px; font-size: 12px; }
+.tag.warn { color: var(--accent-highlight); border-color: color-mix(in srgb, var(--accent-highlight) 45%, transparent); }
+.input.bad { border-color: var(--exp); }

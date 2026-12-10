@@ -19,6 +19,12 @@ function docThumb(d) {
   const u = thumbURL(d);
   return u ? `<span class="thumb"><img src="${u}" alt="" loading="lazy" /></span>` : `<span class="thumb pdf">${/pdf/.test(d.mime) ? 'PDF' : 'FILE'}</span>`;
 }
+/** imported bills (d.rv) belong to the vault only once accepted (linked to a transaction) */
+function inVault(d) {
+  if (d.inbox) return false;
+  if (!d.rv) return true;
+  return !d.rv.rejected && !!d.txId && S.tx.some((t) => t.id === d.txId);
+}
 function safeName(s) { return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60); }
 
 async function makeDoc(file, extra = {}) {
@@ -55,12 +61,12 @@ async function addDocFiles(fileList) {
 
 /* ---------- view ---------- */
 function vDocs() {
-  const years = [...new Set(DOCS.map((d) => (d.date || '').slice(0, 4)).filter(Boolean).concat(String(new Date().getFullYear())))].sort().reverse();
+  const years = [...new Set(DOCS.filter(inVault).map((d) => (d.date || '').slice(0, 4)).filter(Boolean).concat(String(new Date().getFullYear())))].sort().reverse();
   const f = UI.docFilter;
   if (!f.year || !years.includes(f.year)) f.year = years[0];
   const inbox = DOCS.filter((d) => d.inbox).sort((a, b) => b.addedAt - a.addedAt);
   const ids = new Set(S.tx.map((t) => t.id));
-  let list = DOCS.filter((d) => !d.inbox && (d.date || '').startsWith(f.year));
+  let list = DOCS.filter((d) => inVault(d) && (d.date || '').startsWith(f.year));
   if (f.type === 'unlinked') list = list.filter((d) => !d.txId || !ids.has(d.txId));
   else if (f.type !== 'all') list = list.filter((d) => d.type === f.type);
   list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.addedAt - a.addedAt));
@@ -72,7 +78,9 @@ function vDocs() {
     <div class="label">Documents // invoices & receipts</div>
     <p class="note">One place for every invoice and receipt. Add PDFs from Downloads or Drive, take a photo of a paper receipt, or in Gmail open the attachment and tap <b>Share → Berix Ledger</b>.</p>
     <div class="btn-row"><button class="btn amber" data-act="docAdd">+ Add files</button><button class="btn" data-act="docCam">Photo of receipt</button></div>
+    <button class="btn block" data-act="importPack">Import bills (.zip from the bill scanner)</button>
   </section>
+  ${typeof reviewCardHTML === 'function' ? reviewCardHTML() : ''}
   ${inbox.length ? `<section><div class="sec-head"><span class="label">To sort // ${inbox.length} new</span></div>
     <div class="card list">${inbox.map((d) => docRow(d, true)).join('')}</div></section>` : ''}
   <div class="chips">${years.map((y) => chip(y, f.year === y, 'docYear', `data-v="${y}"`)).join('')}</div>
@@ -84,7 +92,7 @@ function vDocs() {
     <p class="note">One zip with every document of ${f.year} sorted into folders, plus all transactions (CSV) and a summary. Send it to your accountant or keep it in Drive.</p>
     <button class="btn primary block" data-act="yearPack" data-y="${f.year}">Make ${f.year} pack (.zip)</button>
   </section>
-  <p class="label" style="text-align:center">${DOCS.length} documents · ${fmtSize(total)}</p>`;
+  <p class="label" style="text-align:center">${DOCS.filter(inVault).length} documents · ${fmtSize(total)}</p>`;
 }
 function docRow(d, inbox) {
   const t = d.txId ? S.tx.find((x) => x.id === d.txId) : null;
@@ -192,7 +200,7 @@ async function shareDoc(id, open) {
 async function yearPack(y) {
   toast('Building ' + y + ' pack…');
   await refreshDocs();
-  const docs = DOCS.filter((d) => (d.date || '').startsWith(y) && !d.inbox);
+  const docs = DOCS.filter((d) => (d.date || '').startsWith(y) && inVault(d));
   const folder = { expense: '1 Receipts and bills', income: '2 Invoices issued', other: '3 Other' };
   const entries = docs.map((d) => {
     const ext = (d.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0] || (/pdf/.test(d.mime) ? '.pdf' : /image/.test(d.mime) ? '.jpg' : '');
