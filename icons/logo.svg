@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 112" fill="none" stroke="#DFD5C3">
+  <path d="M50 4L94 29.5V82.5L50 108L6 82.5V29.5L50 4Z" stroke-width="6" stroke-linejoin="miter"/>
+  <path d="M50 18L78 34L50 50L22 34L50 18Z" stroke-width="5" stroke-linejoin="miter"/>
+  <path d="M50 50V108" stroke-width="6"/>
+  <path d="M20 45V76L38 86.5V55.5L20 45Z" stroke-width="5" stroke-linejoin="miter"/>
+  <path d="M50 50L82 31.5V54.5L64 65L82 61.5V79.5L50 98" stroke-width="5.5" stroke-linejoin="miter"/>
+  <path d="M62 54L72 48.2" stroke-width="5" stroke-linecap="square"/>
+  <path d="M62 79L72 73.2" stroke-width="5" stroke-linecap="square"/>
+</svg>

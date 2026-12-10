@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" class="dark-theme">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1B1F24" />
+  <meta name="description" content="Berix Ledger: business, personal and cash money in one place." />
+  <title>Berix Ledger</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/logo.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    try {
+      var s = JSON.parse(localStorage.getItem('berix-ledger') || '{}');
+      if (s.settings && s.settings.theme === 'light') document.documentElement.classList.remove('dark-theme');
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 100 112" fill="none" stroke="currentColor" aria-hidden="true">
+        <path d="M50 4L94 29.5V82.5L50 108L6 82.5V29.5L50 4Z" stroke-width="6" stroke-linejoin="miter"/>
+        <path d="M50 18L78 34L50 50L22 34L50 18Z" stroke-width="5" stroke-linejoin="miter"/>
+        <path d="M50 50V108" stroke-width="6"/>
+        <path d="M20 45V76L38 86.5V55.5L20 45Z" stroke-width="5" stroke-linejoin="miter"/>
+        <path d="M50 50L82 31.5V54.5L64 65L82 61.5V79.5L50 98" stroke-width="5.5" stroke-linejoin="miter"/>
+        <path d="M62 54L72 48.2" stroke-width="5" stroke-linecap="square"/>
+        <path d="M62 79L72 73.2" stroke-width="5" stroke-linecap="square"/>
+      </svg>
+      <div class="brand-text"><b>BERIX</b><span>LEDGER</span></div>
+    </div>
+    <div class="month" id="monthbar">
+      <button data-act="month" data-d="-1" aria-label="Previous month">&#8249;</button>
+      <button data-act="monthNow" id="monthLabel" class="month-label"></button>
+      <button data-act="month" data-d="1" aria-label="Next month">&#8250;</button>
+    </div>
+  </header>
+
+  <main id="view"></main>
+
+  <div class="dock">
+    <div class="actions" id="actions">
+      <button class="act act-inc" data-act="add" data-mode="income"><span class="sym">+</span>Income</button>
+      <button class="act act-tr" data-act="add" data-mode="transfer" aria-label="Transfer between accounts">&#8644;</button>
+      <button class="act act-exp" data-act="add" data-mode="expense"><span class="sym">&minus;</span>Expense</button>
+    </div>
+    <nav class="nav">
+      <button data-act="go" data-view="home">
+        <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg><span>Home</span>
+      </button>
+      <button data-act="go" data-view="history">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>History</span>
+      </button>
+      <button data-act="go" data-view="reports">
+        <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg><span>Reports</span>
+      </button>
+      <button data-act="go" data-view="settings">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><rect x="14" y="5" width="4" height="4"/><rect x="8" y="15" width="4" height="4"/></svg><span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="backdrop" id="backdrop" data-act="close"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+  <div class="toast" id="toast" role="status"></div>
+  <input type="file" id="importFile" accept="application/json,.json,text/plain" hidden />
+
+  <script src="app.js"></script>
+</body>
+</html>

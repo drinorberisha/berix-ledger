@@ -1,0 +1,57 @@
+# Berix Ledger
+
+A simple offline money tracker for business accounts, personal accounts and cash, styled in the Berix Systems brand.
+It's plain HTML, CSS and JavaScript, with no build step. All data stays on the phone (browser storage). Nothing is sent anywhere.
+
+## Files
+| File | What it is |
+|---|---|
+| `index.html` | The page |
+| `styles.css` | Berix brand styling (dark and light themes) |
+| `app.js` | All the app logic |
+| `sw.js` | Service worker that makes the app work offline |
+| `manifest.webmanifest` | App name, icons and colours, used for "Install" and the APK |
+| `icons/` | App icons (cube-B mark) |
+| `tools/make-icons.html` | Regenerates the PNG icons from `icons/logo.svg` |
+
+## 1. Put it online (GitHub Pages, free)
+1. On github.com, click **New repository**, name it `berix-ledger`, choose **Public**, then click **Create**.
+2. Click **uploading an existing file** and drag in everything in this folder (including `icons/`, `tools/` and `.nojekyll`). Click **Commit**.
+3. Open **Settings → Pages**. Under *Branch*, pick `main` and `/ (root)`, then click **Save**.
+4. After about a minute the app is live at `https://<your-username>.github.io/berix-ledger/`.
+
+## 2. Install on the Samsung
+**Quickest way (no APK):** open the link in **Chrome** on the phone, tap **⋮**, then **Add to Home screen** and **Install**. It runs full-screen and works offline.
+
+**As a real APK:**
+1. Go to **https://www.pwabuilder.com** on your computer, paste the GitHub Pages link and click **Start**.
+2. Click **Package for stores**, then **Android**, then **Generate package**. Download the zip.
+3. Copy the `.apk` from the zip to your phone (USB, Google Drive or email).
+4. On the phone, go to Settings → Apps → ⋮ → **Special access** → **Install unknown apps**. Allow **My Files** (or Drive or Chrome).
+5. Tap the `.apk` and choose **Install**.
+6. Keep the `signing.keystore` and `signing-key-info.txt` from the zip somewhere safe. You need them to build future versions.
+
+## 3. Updating the app later
+1. Edit the files on GitHub.
+2. In `sw.js`, change `VERSION` (for example `v1.0.0` to `v1.0.1`). In `app.js`, change `APP_VERSION`.
+3. Open the app twice. The first open downloads the update and the second open shows it.
+
+You don't need to rebuild the APK for normal updates. The APK just opens the website.
+
+## 4. Backups (important)
+Your data lives only on the phone. In **Settings**, tap **Back up now** and save the file to Google Drive or email it to yourself. The app reminds you if 14 days pass without a backup.
+**Restore backup** loads a backup file onto a new phone.
+
+## How the money logic works
+- **Income / Expense**: adds money to or takes money from one account.
+- **Transfer (⇄)**: moves money between your own accounts (bank to cash, to Revolut, business to personal). It is **not** counted as income or expense. A transfer from a business account to a personal account or cash is labelled **Owner draw**.
+- **Adjust**: open an account, tap **Adjust** and type the real balance from your bank app. The difference is recorded as an adjustment.
+- **Business profit** = business income − business expenses for the selected month.
+- Amounts are stored as whole cents, so there are no rounding errors.
+
+## Quick phone test
+1. Set starting balances.
+2. Add an expense (for example 4,50 Food from Cash).
+3. Do a transfer (Business 1 → Cash, 100). Check that the total doesn't change and Cash goes up.
+4. Back up, delete all data, then restore the backup. Everything should come back.
+5. Turn on airplane mode and open the app. It should still work.
