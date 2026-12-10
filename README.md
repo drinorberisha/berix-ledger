@@ -8,7 +8,11 @@ It's plain HTML, CSS and JavaScript, with no build step. All data stays on the p
 |---|---|
 | `index.html` | The page |
 | `styles.css` | Berix brand styling (dark and light themes) |
-| `app.js` | All the app logic |
+| `app.js` | Core: accounts, transactions, Home, History, Reports, Settings |
+| `plan.js` | Bills tab: recurring bills/income, debts & loans |
+| `docs.js` | Docs tab: invoices & receipts, year-end pack, full backup/restore |
+| `security.js` | PIN lock, start-up |
+| `db.js` | Document storage (IndexedDB), zip, image compression |
 | `sw.js` | Service worker that makes the app work offline |
 | `manifest.webmanifest` | App name, icons and colours, used for "Install" and the APK |
 | `icons/` | App icons (cube-B mark) |
@@ -33,14 +37,27 @@ It's plain HTML, CSS and JavaScript, with no build step. All data stays on the p
 
 ## 3. Updating the app later
 1. Edit the files on GitHub.
-2. In `sw.js`, change `VERSION` (for example `v1.0.0` to `v1.0.1`). In `app.js`, change `APP_VERSION`.
+2. In `sw.js`, change `VERSION` (for example `v1.1.0` to `v1.1.1`). In `app.js`, change `APP_VERSION`.
 3. Open the app twice. The first open downloads the update and the second open shows it.
 
 You don't need to rebuild the APK for normal updates. The APK just opens the website.
 
 ## 4. Backups (important)
-Your data lives only on the phone. In **Settings**, tap **Back up now** and save the file to Google Drive or email it to yourself. The app reminds you if 14 days pass without a backup.
-**Restore backup** loads a backup file onto a new phone.
+Your data lives only on the phone. In **Settings** (gear icon, top right), tap **Back up now** and save the .zip to Google Drive. It includes all documents. The app reminds you every 7 days by default.
+**Restore backup** loads a backup file (.zip with documents, or older .json) onto a new phone.
+
+## What's new in v1.1
+- **Bills tab**: recurring bills and income (rent, salaries, subscriptions, loan payments). Due ones show on Home; paying one opens the add sheet pre-filled so you confirm the real amount with one tap. To make any expense repeat, tap **↻ Once** in the add sheet.
+- **Debts & loans** (Bills tab): bank loans and personal debts, in both directions. Payments move money out of an account but are not counted as expenses. Home shows **You owe** and **Net worth**.
+- **Docs tab**: one place for every invoice and receipt (PDFs and photos). You can add files, take a photo, or share from Gmail/Drive ("Share → Berix Ledger"). Each document can be linked to a transaction or turned into one.
+- **Receipt on a transaction**: tap the paperclip in the add sheet.
+- **Year-end pack**: one zip per year with all documents sorted into folders, a CSV of transactions and a summary listing which business transactions still lack a receipt.
+- **Taxes paid**: log tax payments as an expense with category *Taxes* or *VAT* (or any category you mark as tax). They show as "Taxes paid" and "after tax", not as business expenses.
+- **Client / vendor** and **original currency** on each transaction (tap **+ Details**). Reports → Year shows income by client.
+- **PIN lock** (Settings) and **full backups including documents** (.zip). The reminder interval is your choice.
+- **Long-press the app icon** for shortcuts: Add expense, Add income, Documents.
+
+Note: "Share → Berix Ledger" from other apps appears once the app is installed. If you built the APK before v1.1, generate it again on PWABuilder to get it.
 
 ## How the money logic works
 - **Income / Expense**: adds money to or takes money from one account.
