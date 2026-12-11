@@ -48,6 +48,13 @@ You don't need to rebuild the APK for normal updates. The APK just opens the web
 Your data lives only on the phone. In **Settings** (gear icon, top right), tap **Back up now** and save the .zip to Google Drive. It includes all documents. The app reminds you every 7 days by default.
 **Restore backup** loads a backup file (.zip with documents, or older .json) onto a new phone.
 
+## Paying yourself a salary (v1.3)
+
+Add → Transfer → from a business account to your personal account → pick **Salary**.
+It is one entry: the money moves once, and reports count it as a business expense (Salaries)
+and as your personal income (Salary). Pick **Owner draw** instead for money that is not salary
+(it then counts as neither). Tap ↻ Monthly to get it in Bills every month.
+
 ## Importing scanned bills (v1.2)
 1. On the PC, in the folder with `bills_summary.csv` and the `bills` folder:
    `pip install pypdf` (once), then `python make_import_pack.py --own "Your Company"`.

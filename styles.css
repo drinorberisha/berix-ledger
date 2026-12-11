@@ -370,3 +370,16 @@ html.locked header.top, html.locked main, html.locked .dock { visibility: hidden
 .seg.small button { height: 34px; font-size: 12px; }
 .tag.warn { color: var(--accent-highlight); border-color: color-mix(in srgb, var(--accent-highlight) 45%, transparent); }
 .input.bad { border-color: var(--exp); }
+
+/* v1.3: salary / owner draw choice */
+.seg.two-line button { height: auto; min-height: 48px; padding: 6px 4px; line-height: 1.2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.seg.two-line small { font: 500 10px var(--f-mono); letter-spacing: 0.04em; opacity: 0.7; text-transform: none; }
+/* shorter phones: tighten the add sheet so keypad and Save fit without scrolling */
+@media (max-height: 860px) {
+  .sheet { gap: 8px; padding-top: 8px; }
+  .sheet .amount { font-size: 36px; }
+  .keypad button { height: 44px; }
+  #fields .chip { height: 34px; }
+  .seg.two-line button { min-height: 40px; padding: 4px; }
+  .btn-save { height: 50px; }
+}

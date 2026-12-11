@@ -1,6 +1,6 @@
 /* Berix Ledger service worker: works fully offline + receives files shared from other apps.
    Bump VERSION when you change files. */
-const VERSION = 'berix-ledger-v1.2.1';
+const VERSION = 'berix-ledger-v1.3.0';
 const FONTS = 'berix-fonts';
 const SHELL = ['./', './index.html', './styles.css', './db.js', './app.js', './plan.js', './docs.js', './import.js', './security.js',
   './manifest.webmanifest', './icons/logo.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'];

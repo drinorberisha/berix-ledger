@@ -2,7 +2,7 @@
    All data stays on this device: ledger in localStorage, documents in IndexedDB. */
 'use strict';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const KEY = 'berix-ledger';
 const DAY = 864e5;
 
@@ -193,7 +193,7 @@ function debtTotals() {
 function periodStats(prefix) {
   const z = () => ({ in: 0, out: 0, tax: 0 });
   const r = { business: z(), personal: z(), cash: z() };
-  for (const t of S.tx) {
+  for (const t of flowTx()) {
     if (!t.date.startsWith(prefix) || (t.kind !== 'income' && t.kind !== 'expense')) continue;
     const a = accById(t.acc); if (!a) continue;
     const g = r[a.type];
@@ -208,14 +208,23 @@ function periodStats(prefix) {
 }
 const monthStats = (ym) => periodStats(ymKey(ym));
 const sortedTx = () => [...S.tx].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt));
-const isOwnerDraw = (t) => t.kind === 'transfer' && accById(t.acc)?.type === 'business' && accById(t.to) && accById(t.to).type !== 'business';
+const bizToPrivate = (from, to) => accById(from)?.type === 'business' && !!accById(to) && accById(to).type !== 'business';
+const isSalary = (t) => t.kind === 'transfer' && t.pay === 'salary';
+const isOwnerDraw = (t) => t.kind === 'transfer' && !isSalary(t) && bizToPrivate(t.acc, t.to);
+/** The ledger as reports see it: a salary is one transfer (money moves once), but it counts as a
+    business expense (Salaries) on the paying account and as income (Salary) on the receiving one. */
+function flowTx(list = S.tx) {
+  return list.flatMap((t) => (isSalary(t)
+    ? [{ ...t, kind: 'expense', cat: 'Salaries', to: null, virt: true }, { ...t, kind: 'income', acc: t.to, cat: 'Salary', to: null, virt: true }]
+    : [t]));
+}
 function debtFlowLabel(t) {
   const d = debtById(t.debtId);
   if (!d || d.dir === 'owe') return t.flow === 'out' ? 'Loan payment' : 'Borrowed';
   return t.flow === 'in' ? 'Repaid to you' : 'Lent';
 }
 function txTitle(t) {
-  if (t.kind === 'transfer') return isOwnerDraw(t) ? 'Owner draw' : 'Transfer';
+  if (t.kind === 'transfer') return isSalary(t) ? 'Salary' : isOwnerDraw(t) ? 'Owner draw' : 'Transfer';
   if (t.kind === 'adjust') return 'Balance adjustment';
   if (t.kind === 'debt') return (debtById(t.debtId) || { name: 'Loan' }).name;
   return t.cat || (t.kind === 'income' ? 'Income' : 'Expense');
@@ -381,7 +390,7 @@ function vMonthReport() {
   const net = cur.all.in - cur.all.out - cur.all.tax, netPrev = prev.all.in - prev.all.out - prev.all.tax;
   const bp = (s) => s.business.in - s.business.out;
   const key = ymKey(UI.ym);
-  const exps = S.tx.filter((t) => t.kind === 'expense' && t.date.startsWith(key));
+  const exps = flowTx().filter((t) => t.kind === 'expense' && t.date.startsWith(key));
   const six = [];
   for (let i = 5; i >= 0; i--) { const ym = shiftYM(UI.ym, -i), s = monthStats(ym).business; six.push({ ym, p: s.in - s.out }); }
   const maxP = Math.max(1, ...six.map((x) => Math.abs(x.p)));
@@ -407,14 +416,14 @@ function vMonthReport() {
 function vYear() {
   const y = String(UI.ym.y), st = periodStats(y), b = st.business;
   const profit = b.in - b.out, after = profit - b.tax;
-  const yearTx = S.tx.filter((t) => t.date.startsWith(y));
+  const yearTx = flowTx(S.tx.filter((t) => t.date.startsWith(y)));
   const busTx = yearTx.filter((t) => accById(t.acc)?.type === 'business');
   const months = [];
   for (let m = 0; m < 12; m++) { const s = periodStats(y + '-' + pad(m + 1)).business; if (s.in || s.out || s.tax) months.push({ m, ...s }); }
-  const incomes = yearTx.filter((t) => t.kind === 'income');
+  const incomes = yearTx.filter((t) => t.kind === 'income' && !t.virt);
   const busExp = busTx.filter((t) => t.kind === 'expense' && !isTaxCat(t.cat));
   const taxes = yearTx.filter((t) => t.kind === 'expense' && isTaxCat(t.cat));
-  const noDoc = busTx.filter((t) => (t.kind === 'expense' || t.kind === 'income') && !DOCS_BY_TX[t.id]);
+  const noDoc = busTx.filter((t) => (t.kind === 'expense' || t.kind === 'income') && !t.virt && !DOCS_BY_TX[t.id]);
   const docsYear = DOCS.filter((d) => (d.date || '').startsWith(y)).length;
   return `
   <section class="card">
@@ -580,13 +589,14 @@ function openTx({ mode = 'expense', editId = null, template = null, prefill = nu
     if (!t) return;
     if (t.kind === 'adjust') return openAdjustTx(t);
     if (t.kind === 'debt') return openDebtFlow(t.debtId, t.flow, { editId: t.id });
-    F = { mode: t.kind, expr: String(t.amt / 100), acc: t.acc, to: t.to || null, cat: t.cat || null, note: t.note || '', party: t.party || '', fx: t.fx || null, date: t.date, editId, showMore: !!(t.note || t.party || t.fx), repeat: 'once', templateId: null, files: [], linkDocIds: [] };
+    F = { mode: t.kind, pay: t.pay === 'salary' ? 'salary' : 'draw', expr: String(t.amt / 100), acc: t.acc, to: t.to || null, cat: t.cat || null, note: t.note || '', party: t.party || '', fx: t.fx || null, date: t.date, editId, showMore: !!(t.note || t.party || t.fx), repeat: 'once', templateId: null, files: [], linkDocIds: [] };
   } else {
-    F = { mode, expr: '', acc: null, to: null, cat: null, note: '', party: '', fx: null, date: todayStr(), editId: null, showMore: false, repeat: 'once', templateId: null, files: [], linkDocIds: [] };
+    F = { mode, pay: S.settings.lastAcc.tpay || 'salary', expr: '', acc: null, to: null, cat: null, note: '', party: '', fx: null, date: todayStr(), editId: null, showMore: false, repeat: 'once', templateId: null, files: [], linkDocIds: [] };
     setDefaultAccs();
     if (template) {
-      Object.assign(F, { mode: template.kind, expr: template.amt ? String(template.amt / 100) : '', acc: validAcc(template.acc) || F.acc, cat: template.cat || null, note: template.note || '', party: template.party || '', templateId: template.id });
+      Object.assign(F, { mode: template.kind === 'salary' ? 'transfer' : template.kind, expr: template.amt ? String(template.amt / 100) : '', acc: validAcc(template.acc) || F.acc, cat: template.cat || null, note: template.note || '', party: template.party || '', templateId: template.id });
       F.showMore = !!(F.note || F.party);
+      if (template.kind === 'salary') { F.to = validAcc(template.to) || F.to; F.pay = 'salary'; F.cat = null; }
     }
     if (prefill) {
       if (prefill.amt) F.expr = String(prefill.amt / 100);
@@ -649,6 +659,10 @@ function renderTxFields() {
   if (F.mode === 'transfer') {
     html = `<div><span class="label sm">From</span><div class="chips wrap">${accChips(F.acc, 'pickAcc')}</div></div>
             <div><span class="label sm">To</span><div class="chips wrap">${accChips(F.to, 'pickTo', F.acc)}</div></div>`;
+    if (bizToPrivate(F.acc, F.to)) {
+      html += `<div><span class="label sm">This money is</span><div class="seg two-line">${[['salary', 'Salary', 'business expense'], ['draw', 'Owner draw', 'not an expense']]
+        .map(([v, l, s]) => `<button data-act="pay" data-v="${v}" class="${F.pay === v ? 'on' : ''}">${l}<small>${s}</small></button>`).join('')}</div></div>`;
+    }
   } else {
     html = `<div><span class="label sm">Account</span><div class="chips wrap">${accChips(F.acc, 'pickAcc')}</div></div>
             <div><span class="label sm">Category</span><div class="chips two">${catsSorted(F.mode).map((c) => chip(c, F.cat === c, 'pickCat', `data-name="${esc(c)}"`)).join('')}<button class="chip ghost" data-act="newCat">+ New</button></div></div>`;
@@ -689,11 +703,12 @@ function updateTx() {
   const dec = S.settings.fmt === 'eu' ? ',' : '.';
   $('#expr').textContent = /[0-9.][+-]/.test(F.expr) ? F.expr.replace(/-/g, ' − ').replace(/\+/g, ' + ').replace(/\./g, dec) : '';
   const btn = $('#saveBtn');
-  btn.textContent = (F.editId ? 'Update ' : 'Save ') + F.mode + (cents > 0 ? ' · ' + fmt(cents) : '');
+  const salary = F.mode === 'transfer' && F.pay === 'salary' && bizToPrivate(F.acc, F.to);
+  btn.textContent = (F.editId ? 'Update ' : 'Save ') + (salary ? 'salary' : F.mode) + (cents > 0 ? ' · ' + fmt(cents) : '');
   btn.className = 'btn-save' + (F.mode === 'income' ? ' inc' : '');
   $('#moreBtn').hidden = F.showMore;
   const rb = $('#repeatBtn');
-  rb.hidden = !!(F.editId || F.templateId || F.mode === 'transfer');
+  rb.hidden = !!(F.editId || F.templateId || (F.mode === 'transfer' && !salary));
   rb.textContent = REPEAT_LABEL[F.repeat];
   rb.classList.toggle('on', F.repeat !== 'once');
   $('#attachBtn').hidden = F.mode === 'transfer';
@@ -743,6 +758,7 @@ async function saveTx() {
     amt,
     acc: F.acc,
     to: F.mode === 'transfer' ? F.to : null,
+    pay: F.mode === 'transfer' && F.pay === 'salary' && bizToPrivate(F.acc, F.to) ? 'salary' : undefined,
     cat: F.mode === 'transfer' ? null : F.cat,
     party: F.mode === 'transfer' ? '' : $('#partyIn').value.trim(),
     note: $('#noteIn').value.trim(),
@@ -756,10 +772,10 @@ async function saveTx() {
     if (t.cat) S.usage[t.kind + ':' + t.cat] = (S.usage[t.kind + ':' + t.cat] || 0) + 1;
   }
   const la = S.settings.lastAcc;
-  if (t.kind === 'transfer') { la.tfrom = t.acc; la.tto = t.to; } else la[t.kind] = t.acc;
+  if (t.kind === 'transfer') { la.tfrom = t.acc; la.tto = t.to; if (bizToPrivate(t.acc, t.to)) la.tpay = t.pay ? 'salary' : 'draw'; } else la[t.kind] = t.acc;
   let extraMsg = '';
   if (F.templateId) advanceRecurring(F.templateId);
-  if (!prev && F.repeat !== 'once' && t.kind !== 'transfer') { createRecurringFromTx(t, F.repeat); extraMsg = ' · repeats ' + F.repeat; }
+  if (!prev && F.repeat !== 'once' && (t.kind !== 'transfer' || isSalary(t))) { createRecurringFromTx(t, F.repeat); extraMsg = ' · repeats ' + F.repeat; }
   save();
   const files = F.files, links = F.linkDocIds;
   closeSheet();
@@ -939,9 +955,9 @@ function txCSV(list) {
     let signed = t.amt;
     if (t.kind === 'expense') signed = -t.amt;
     if (t.kind === 'debt' && t.flow === 'out') signed = -t.amt;
-    const type = t.kind === 'transfer' && isOwnerDraw(t) ? 'owner draw' : t.kind === 'debt' ? debtFlowLabel(t).toLowerCase() : t.kind;
+    const type = isSalary(t) ? 'salary (business expense)' : t.kind === 'transfer' && isOwnerDraw(t) ? 'owner draw' : t.kind === 'debt' ? debtFlowLabel(t).toLowerCase() : t.kind;
     const to = t.kind === 'transfer' ? accName(t.to) : t.kind === 'debt' ? txTitle(t) : '';
-    rows.push([t.date, type, accName(t.acc), TYPE_LABEL[accById(t.acc)?.type] || '', to, t.cat || '', t.party || '', t.note || '', (signed / 100).toFixed(2), t.fx ? t.fx.cur : '', t.fx ? (t.fx.amt / 100).toFixed(2) : '', isTaxCat(t.cat) ? 'yes' : '', DOCS_BY_TX[t.id] ? 'yes' : '']);
+    rows.push([t.date, type, accName(t.acc), TYPE_LABEL[accById(t.acc)?.type] || '', to, isSalary(t) ? 'Salaries' : t.cat || '', t.party || '', t.note || '', (signed / 100).toFixed(2), t.fx ? t.fx.cur : '', t.fx ? (t.fx.amt / 100).toFixed(2) : '', isTaxCat(t.cat) ? 'yes' : '', DOCS_BY_TX[t.id] ? 'yes' : '']);
   });
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n');
 }
@@ -981,6 +997,7 @@ const ACT = {
     renderTxFields(); updateTx();
   },
   pickTo: (el) => { F.to = el.dataset.id; renderTxFields(); updateTx(); },
+  pay: (el) => { F.pay = el.dataset.v; if (F.pay !== 'salary') F.repeat = 'once'; renderTxFields(); updateTx(); },
   pickCat: (el) => { F.cat = F.cat === el.dataset.name ? null : el.dataset.name; renderTxFields(); updateTx(); },
   newCat: () => {
     const n = (prompt('New ' + F.mode + ' category') || '').trim();

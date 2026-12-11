@@ -26,13 +26,14 @@ function dueLabel(ds) {
 /* ---------- recurring ---------- */
 function recTitle(r) {
   if (r.name) return r.name;
+  if (r.kind === 'salary') return 'Salary';
   if (r.kind === 'debt') return (debtById(r.debtId) || { name: 'Loan' }).name + ' payment';
   return r.cat || (r.kind === 'income' ? 'Income' : 'Bill');
 }
 function createRecurringFromTx(t, freq) {
   const day = Number(t.date.slice(8, 10));
   S.recurring.push({
-    id: uid(), name: t.cat || t.party || '', kind: t.kind, amt: t.amt, acc: t.acc, cat: t.cat, party: t.party || '', note: t.note || '',
+    id: uid(), name: isSalary(t) ? 'Salary' : t.cat || t.party || '', kind: isSalary(t) ? 'salary' : t.kind, amt: t.amt, acc: t.acc, to: t.to || null, cat: t.cat, party: t.party || '', note: t.note || '',
     debtId: null, freq, day, nextDue: addPeriod(t.date, freq, day), active: true,
   });
 }
@@ -62,7 +63,7 @@ function recRow(r) {
   return `<div class="row ${r.active ? '' : 'inactive'}">
     <button class="grow rec-main" data-act="editRec" data-id="${r.id}">
       <div class="title">${esc(recTitle(r))}</div>
-      <div class="sub"><span class="${n < 0 && r.active ? 'exp' : ''}">${r.active ? dueLabel(r.nextDue).toUpperCase() : 'PAUSED'}</span> · ${FREQ_LABEL[r.freq].toUpperCase()} · ${esc(accName(r.acc))}</div>
+      <div class="sub"><span class="${n < 0 && r.active ? 'exp' : ''}">${r.active ? dueLabel(r.nextDue).toUpperCase() : 'PAUSED'}</span> · ${FREQ_LABEL[r.freq].toUpperCase()} · ${esc(accName(r.acc))}${r.kind === 'salary' ? ' → ' + esc(accName(r.to)) : ''}</div>
     </button>
     <span class="amt ${cls}">${r.amt ? sign + fmt(r.amt) : '—'}</span>
     ${r.active ? `<button class="btn small ${r.kind === 'income' ? 'primary' : 'amber'}" data-act="payRec" data-id="${r.id}">${r.kind === 'income' ? 'Got it' : 'Pay'}</button>` : ''}
@@ -82,7 +83,7 @@ function payRec(id) {
 let RF = null;
 function openRecEditor(id, preset) {
   const r = id ? S.recurring.find((x) => x.id === id) : null;
-  RF = r ? { ...r } : Object.assign({ id: null, name: '', kind: 'expense', amt: 0, acc: S.settings.lastAcc.expense || firstAcc(), cat: null, party: '', note: '', debtId: null, freq: 'monthly', day: null, nextDue: todayStr(), active: true }, preset || {});
+  RF = r ? { ...r } : Object.assign({ id: null, name: '', kind: 'expense', amt: 0, acc: S.settings.lastAcc.expense || firstAcc(), to: null, cat: null, party: '', note: '', debtId: null, freq: 'monthly', day: null, nextDue: todayStr(), active: true }, preset || {});
   if (!validAcc(RF.acc)) RF.acc = firstAcc();
   openSheet(recEditorHTML(!!r));
   renderRecFields();
@@ -90,7 +91,7 @@ function openRecEditor(id, preset) {
 function recEditorHTML(editing) {
   return `
     <div class="sheet-head"><h2>${editing ? 'Recurring' : 'New recurring'}</h2><button class="icon-btn" data-act="close">✕</button></div>
-    <div class="seg" id="rKind">${[['expense', 'Bill / expense'], ['income', 'Income'], ['debt', 'Loan payment']].map(([v, l]) => `<button data-act="rKind" data-v="${v}" class="${RF.kind === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg" id="rKind">${[['expense', 'Bill'], ['income', 'Income'], ['salary', 'Salary'], ['debt', 'Loan']].map(([v, l]) => `<button data-act="rKind" data-v="${v}" class="${RF.kind === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="field"><span class="label">Name</span><input class="input" id="rName" maxlength="40" value="${esc(RF.name)}" placeholder="e.g. Office rent, Adobe, Kosovo Telecom" /></div>
     <div class="field"><span class="label">Usual amount</span><input class="input big" id="rAmt" inputmode="decimal" value="${fmtPlain(RF.amt)}" placeholder="0" autocomplete="off" /><span class="note">For bills that change (electricity), put a typical amount. You confirm the real one when paying.</span></div>
     <div id="rFields" class="stack"></div>
@@ -101,6 +102,13 @@ function recEditorHTML(editing) {
     ${editing ? `<div class="btn-row"><button class="btn" data-act="skipRec">Skip next one</button><button class="btn danger" data-act="delRec">Delete</button></div>` : ''}`;
 }
 function renderRecFields() {
+  if (RF.kind === 'salary') {
+    const pick = (sel, act, ok) => accsSorted().filter(ok).map((a) => chip(a.name, sel === a.id, act, `data-id="${a.id}"`, `<span class="dot t-${a.type}"></span>`)).join('') || '<span class="note">Add that account first in Settings.</span>';
+    $('#rFields').innerHTML = `<div><span class="label sm">Paid by (business)</span><div class="chips wrap">${pick(RF.acc, 'rAcc', (a) => a.type === 'business')}</div></div>
+      <div><span class="label sm">Paid to (your account)</span><div class="chips wrap">${pick(RF.to, 'rTo', (a) => a.type !== 'business')}</div></div>
+      <p class="note">Counts as a business expense (Salaries) and as your personal income. The money moves once.</p>`;
+    return;
+  }
   const accChips = accsSorted().map((a) => chip(a.name, RF.acc === a.id, 'rAcc', `data-id="${a.id}"`, `<span class="dot t-${a.type}"></span>`)).join('');
   let html = `<div><span class="label sm">${RF.kind === 'income' ? 'Paid into' : 'Paid from'}</span><div class="chips wrap">${accChips}</div></div>`;
   if (RF.kind === 'debt') {
@@ -115,14 +123,15 @@ function saveRec() {
   const amt = parseMoney($('#rAmt').value) || 0;
   if (amt < 0) return toast('Amount should be positive');
   if (RF.kind === 'debt' && !RF.debtId) return toast('Pick the loan');
+  if (RF.kind === 'salary' && !bizToPrivate(RF.acc, RF.to)) return toast('Pick the business account and your account');
   if (!RF.acc) return toast('Pick an account');
   const due = $('#rDue').value || todayStr();
   const r = {
     ...RF, name: $('#rName').value.trim(), amt, nextDue: due, day: Number(due.slice(8, 10)),
     active: $('#rActive') ? $('#rActive').checked : true,
-    cat: RF.kind === 'debt' ? null : RF.cat, debtId: RF.kind === 'debt' ? RF.debtId : null,
+    cat: RF.kind === 'debt' || RF.kind === 'salary' ? null : RF.cat, to: RF.kind === 'salary' ? RF.to : null, debtId: RF.kind === 'debt' ? RF.debtId : null,
   };
-  if (!r.name && !r.cat && r.kind !== 'debt') return toast('Give it a name or pick a category');
+  if (!r.name && !r.cat && r.kind !== 'debt' && r.kind !== 'salary') return toast('Give it a name or pick a category');
   if (r.id) S.recurring[S.recurring.findIndex((x) => x.id === r.id)] = r;
   else { r.id = uid(); S.recurring.push(r); }
   save(); closeSheet(); render(); toast(`${recTitle(r)} · ${FREQ_LABEL[r.freq].toLowerCase()} ✓`);
@@ -261,7 +270,13 @@ Object.assign(ACT, {
   addRec: () => openRecEditor(null),
   editRec: (el) => openRecEditor(el.dataset.id),
   payRec: (el) => payRec(el.dataset.id),
-  rKind: (el) => { RF.kind = el.dataset.v; RF.cat = null; $$('#rKind button').forEach((b) => b.classList.toggle('on', b === el)); renderRecFields(); },
+  rTo: (el) => { RF.to = el.dataset.id; renderRecFields(); },
+  rKind: (el) => {
+    if (el.dataset.v === 'salary') {
+      if (accById(RF.acc)?.type !== 'business') RF.acc = (accsSorted().find((a) => a.type === 'business') || {}).id || RF.acc;
+      if (!accById(RF.to) || accById(RF.to).type === 'business') RF.to = (accsSorted().find((a) => a.type !== 'business') || {}).id || null;
+    }
+    RF.kind = el.dataset.v; RF.cat = null; $$('#rKind button').forEach((b) => b.classList.toggle('on', b === el)); renderRecFields(); },
   rFreq: (el) => { RF.freq = el.dataset.v; $$('#rFreq button').forEach((b) => b.classList.toggle('on', b === el)); },
   rAcc: (el) => { RF.acc = el.dataset.id; renderRecFields(); },
   rCat: (el) => { RF.cat = RF.cat === el.dataset.name ? null : el.dataset.name; renderRecFields(); },

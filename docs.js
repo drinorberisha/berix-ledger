@@ -217,12 +217,18 @@ async function yearPack(y) {
     'BUSINESS', `  Income              ${e(b.in)}`, `  Expenses            ${e(b.out)}`, `  Profit before tax   ${e(b.in - b.out)}`, `  Taxes paid          ${e(b.tax)}`, `  After tax           ${e(b.in - b.out - b.tax)}`, '',
     'PERSONAL + CASH', `  In                  ${e(st.private.in)}`, `  Spent               ${e(st.private.out)}`, '',
     'DEBTS (today)', `  I owe               ${e(dt.owe)}`, `  Owed to me          ${e(dt.owed)}`, '',
-    `DOCUMENTS: ${docs.length} files`, `BUSINESS TRANSACTIONS WITHOUT A DOCUMENT: ${noDoc.length}`,
+    `DOCUMENTS: ${docs.length} files   TRANSACTIONS: ${tx.length}`, `BUSINESS TRANSACTIONS WITHOUT A DOCUMENT: ${noDoc.length}`,
     ...noDoc.map((t) => `  ${t.date}  ${t.kind.padEnd(7)}  ${(t.amt / 100).toFixed(2).padStart(10)}  ${txTitle(t)}${t.party ? ' / ' + t.party : ''}${t.note ? ' / ' + t.note : ''}`),
   ].join('\r\n');
   entries.push({ name: `Transactions ${y}.csv`, data: txCSV(tx) }, { name: `Summary ${y}.txt`, data: summary });
   const zip = await makeZip(entries);
-  await shareFile(`Berix Ledger ${y} year-end.zip`, zip, 'application/zip');
+  // date + time in the name, so a new pack is never mistaken for an older one with the same name
+  const n = new Date(), p2 = (v) => String(v).padStart(2, '0');
+  const made = `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())} ${p2(n.getHours())}${p2(n.getMinutes())}`;
+  const what = `${docs.length} document${docs.length === 1 ? '' : 's'} \u00B7 ${tx.length} transaction${tx.length === 1 ? '' : 's'}`;
+  toast(`${y} pack: ${what}`);
+  const ok = await shareFile(`Berix Ledger ${y} year-end (made ${made}).zip`, zip, 'application/zip');
+  if (ok) toast(`${y} pack ready \u2713 ${what}`);
 }
 
 /* ---------- full backup / restore ---------- */
