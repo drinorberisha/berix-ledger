@@ -43,7 +43,7 @@ async function storeFilesForTx(files, t) {
 async function linkDocsToTx(ids, t) {
   for (const id of ids) {
     const d = await docGet(id);
-    if (d) { Object.assign(d, { txId: t.id, inbox: false, amt: d.amt || t.amt, party: d.party || t.party || '' }); await docPut(d); }
+    if (d) { Object.assign(d, { txId: t.id, inbox: false, date: t.date, amt: d.amt || t.amt, party: d.party || t.party || '' }); await docPut(d); }
   }
 }
 async function addDocFiles(fileList) {
@@ -61,17 +61,17 @@ async function addDocFiles(fileList) {
 
 /* ---------- view ---------- */
 function vDocs() {
-  const years = [...new Set(DOCS.filter(inVault).map((d) => (d.date || '').slice(0, 4)).filter(Boolean).concat(String(new Date().getFullYear())))].sort().reverse();
+  const years = [...new Set(DOCS.filter(inVault).map((d) => docDate(d).slice(0, 4)).filter(Boolean).concat(String(new Date().getFullYear())))].sort().reverse();
   const f = UI.docFilter;
   if (!f.year || !years.includes(f.year)) f.year = years[0];
   const inbox = DOCS.filter((d) => d.inbox).sort((a, b) => b.addedAt - a.addedAt);
   const ids = new Set(S.tx.map((t) => t.id));
-  let list = DOCS.filter((d) => inVault(d) && (d.date || '').startsWith(f.year));
+  let list = DOCS.filter((d) => inVault(d) && docDate(d).startsWith(f.year));
   if (f.type === 'unlinked') list = list.filter((d) => !d.txId || !ids.has(d.txId));
   else if (f.type !== 'all') list = list.filter((d) => d.type === f.type);
-  list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.addedAt - a.addedAt));
+  list.sort((a, b) => (docDate(a) < docDate(b) ? 1 : docDate(a) > docDate(b) ? -1 : b.addedAt - a.addedAt));
   const groups = [];
-  list.forEach((d) => { const m = d.date.slice(0, 7), g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(d); else groups.push({ m, items: [d] }); });
+  list.forEach((d) => { const m = docDate(d).slice(0, 7), g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(d); else groups.push({ m, items: [d] }); });
   const total = DOCS.reduce((s, d) => s + (d.size || 0), 0);
   return `
   <section class="card stack">
@@ -89,14 +89,19 @@ function vDocs() {
     : `<div class="card"><div class="empty">No documents for ${f.year}${f.type !== 'all' ? ' in this filter' : ''} yet.</div></div>`}
   <section class="card stack">
     <div class="label">Year-end // ${f.year}</div>
-    <p class="note">One zip with every document of ${f.year} sorted into folders, plus all transactions (CSV) and a summary. Send it to your accountant or keep it in Drive.</p>
+    <p class="note">One zip with every document of ${f.year} sorted into folders, plus all transactions (CSV), a list of which document belongs to which transaction, and a summary. Send it to your accountant or keep it in Drive.</p>
     <button class="btn primary block" data-act="yearPack" data-y="${f.year}">Make ${f.year} pack (.zip)</button>
+  </section>
+  <section class="card stack">
+    <div class="label">Everything // all years</div>
+    <p class="note">Every transaction and every document of every year, also the ones not sorted, waiting for review or rejected. With balances, debts and bills. For checking all of it on a computer.</p>
+    <button class="btn block" data-act="exportAll">Export everything (.zip)</button>
   </section>
   <p class="label" style="text-align:center">${DOCS.filter(inVault).length} documents · ${fmtSize(total)}</p>`;
 }
 function docRow(d, inbox) {
   const t = d.txId ? S.tx.find((x) => x.id === d.txId) : null;
-  const sub = [d.date ? shortDate(d.date) : '', DOC_TYPES[d.type] || '', d.amt ? fmt(d.amt) : '', inbox ? fmtSize(d.size) : ''].filter(Boolean).join(' · ');
+  const sub = [docDate(d) ? shortDate(docDate(d)) : '', DOC_TYPES[d.type] || '', d.amt ? fmt(d.amt) : '', inbox ? fmtSize(d.size) : ''].filter(Boolean).join(' · ');
   return `<button class="row" data-act="openDocSheet" data-id="${d.id}">
     ${docThumb(d)}
     <span class="grow"><div class="title">${esc(d.party || d.name)}</div><div class="sub">${esc(sub)}</div></span>
@@ -196,39 +201,134 @@ async function shareDoc(id, open) {
   else downloadFile(d.name, d.blob, d.mime);
 }
 
-/* ---------- year-end pack ---------- */
+/* ---------- year-end pack & full export ---------- */
+/** a linked document belongs to its transaction's date; an unlinked one to the date typed on it */
+function docDate(d) {
+  const t = d.txId ? S.tx.find((x) => x.id === d.txId) : null;
+  return (t && t.date) || d.date || '';
+}
+/** vault = sorted and kept; inbox = added but not sorted; pending / rejected = imported bills */
+function docStatus(d) {
+  if (d.inbox) return 'inbox';
+  if (d.rv && typeof rvStatus === 'function') { const s = rvStatus(d); if (s !== 'accepted') return s; }
+  return 'vault';
+}
+const PACK_FOLDER = { expense: '1 Receipts and bills', income: '2 Invoices issued', other: '3 Other', inbox: '4 Not sorted yet', pending: '5 Imported - waiting for review', rejected: '6 Imported - rejected' };
+function docFolder(d) {
+  const s = docStatus(d);
+  if (s !== 'vault') return PACK_FOLDER[s];
+  // a refund or credit note a supplier sent me is a bill, not an invoice I issued
+  if (d.type === 'income' && d.rv && !d.rv.issued) return PACK_FOLDER.expense;
+  return PACK_FOLDER[d.type] || PACK_FOLDER.other;
+}
+const DOC_STATUS_LABEL = { inbox: 'not sorted', pending: 'imported, waiting for review', rejected: 'imported, rejected' };
+function docStatusLabel(d) {
+  const s = docStatus(d);
+  if (s !== 'vault') return DOC_STATUS_LABEL[s];
+  return d.txId && S.tx.some((t) => t.id === d.txId) ? 'linked' : 'not linked';
+}
+/** zip entries for documents, each under folderOf(d), plus one index row per document */
+function packDocs(docs, folderOf) {
+  const used = new Set(), entries = [], rows = [];
+  [...docs].sort((a, b) => (docDate(a) > docDate(b) ? 1 : docDate(a) < docDate(b) ? -1 : a.addedAt - b.addedAt)).forEach((d) => {
+    const ext = (d.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0] || (/pdf/.test(d.mime) ? '.pdf' : /image/.test(d.mime) ? '.jpg' : '');
+    const base = [docDate(d), d.party || d.name.replace(/\.[^.]+$/, ''), d.amt ? (d.amt / 100).toFixed(2) + 'EUR' : ''].filter(Boolean).map(safeName).join(' ') || 'document';
+    const dir = folderOf(d);
+    let path = `${dir}/${base}${ext}`;
+    for (let i = 2; used.has(path); i++) path = `${dir}/${base} (${i})${ext}`;
+    used.add(path);
+    entries.push({ name: path, data: d.blob });
+    const t = d.txId ? S.tx.find((x) => x.id === d.txId) : null;
+    rows.push([path, docStatusLabel(d), docDate(d), d.type === 'income' && d.rv && !d.rv.issued ? 'Refund / credit note' : DOC_TYPES[d.type] || '', d.party || '', d.amt ? (d.amt / 100).toFixed(2) : '', d.note || '', d.name,
+      t ? t.date : '', t ? txTitle(t) : '', t ? accName(t.acc) : '', t ? (t.amt / 100).toFixed(2) : '']);
+  });
+  return { entries, rows };
+}
+function docsIndexCSV(rows) {
+  const q = (v) => { v = String(v ?? ''); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ['File in this zip', 'Status', 'Date', 'Kind', 'From / to', 'Amount EUR', 'Note', 'Original file name', 'Transaction date', 'Transaction', 'Transaction account', 'Transaction amount EUR'];
+  return '﻿' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n');
+}
+const eur = (c) => (c / 100).toFixed(2) + ' EUR';
+function nowStamp() {
+  const n = new Date(), p2 = (v) => String(v).padStart(2, '0');
+  return `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())} ${p2(n.getHours())}${p2(n.getMinutes())}`;
+}
+function yearLines(y) {
+  const st = periodStats(y), b = st.business;
+  return [
+    `${y} BUSINESS`, `  Income              ${eur(b.in)}`, `  Expenses            ${eur(b.out)}`, `  Profit before tax   ${eur(b.in - b.out)}`, `  Taxes paid          ${eur(b.tax)}`, `  After tax           ${eur(b.in - b.out - b.tax)}`,
+    `${y} PERSONAL + CASH`, `  In                  ${eur(st.private.in)}`, `  Spent               ${eur(st.private.out)}`, '',
+  ];
+}
+function noDocLines(tx) {
+  const noDoc = tx.filter((t) => accById(t.acc)?.type === 'business' && (t.kind === 'expense' || t.kind === 'income') && !DOCS_BY_TX[t.id]);
+  return [`BUSINESS TRANSACTIONS WITHOUT A DOCUMENT: ${noDoc.length}`,
+    ...noDoc.map((t) => `  ${t.date}  ${t.kind.padEnd(7)}  ${(t.amt / 100).toFixed(2).padStart(10)}  ${txTitle(t)}${t.party ? ' / ' + t.party : ''}${t.note ? ' / ' + t.note : ''}`)];
+}
+function docCountLines(docs) {
+  const c = {};
+  docs.forEach((d) => { const k = docFolder(d); c[k] = (c[k] || 0) + 1; });
+  return [`DOCUMENTS: ${docs.length} files`, ...Object.keys(c).sort().map((k) => `  ${k.padEnd(34)} ${c[k]}`)];
+}
+async function sendZip(filename, entries, what) {
+  toast(`Packing ${what}…`);
+  const zip = await makeZip(entries);
+  const ok = await shareFile(filename, zip, 'application/zip');
+  if (ok) toast(`Ready ✓ ${what} (${fmtSize(zip.size)})`);
+}
+
 async function yearPack(y) {
   toast('Building ' + y + ' pack…');
   await refreshDocs();
-  const docs = DOCS.filter((d) => (d.date || '').startsWith(y) && inVault(d));
-  const folder = { expense: '1 Receipts and bills', income: '2 Invoices issued', other: '3 Other' };
-  const entries = docs.map((d) => {
-    const ext = (d.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0] || (/pdf/.test(d.mime) ? '.pdf' : /image/.test(d.mime) ? '.jpg' : '');
-    const base = [d.date, d.party || d.name.replace(/\.[^.]+$/, ''), d.amt ? (d.amt / 100).toFixed(2) + 'EUR' : ''].filter(Boolean).map(safeName).join(' ');
-    return { name: `${folder[d.type] || folder.other}/${base}${ext}`, data: d.blob };
-  });
+  const inYear = DOCS.filter((d) => docDate(d).startsWith(y));
+  // sorted documents, plus ones added but not sorted yet (own folder, so nothing goes missing silently)
+  const docs = inYear.filter((d) => ['vault', 'inbox'].includes(docStatus(d)));
+  const waiting = inYear.filter((d) => docStatus(d) === 'pending').length;
+  const unsorted = docs.filter((d) => docStatus(d) === 'inbox').length;
+  const { entries, rows } = packDocs(docs, docFolder);
   const tx = S.tx.filter((t) => t.date.startsWith(y));
-  const st = periodStats(y), b = st.business;
-  const noDoc = tx.filter((t) => accById(t.acc)?.type === 'business' && (t.kind === 'expense' || t.kind === 'income') && !DOCS_BY_TX[t.id]);
   const dt = debtTotals();
-  const e = (c) => (c / 100).toFixed(2) + ' EUR';
   const summary = [
     `BERIX LEDGER // YEAR ${y}`, `Made ${new Date().toLocaleString('en-GB')}`, '',
-    'BUSINESS', `  Income              ${e(b.in)}`, `  Expenses            ${e(b.out)}`, `  Profit before tax   ${e(b.in - b.out)}`, `  Taxes paid          ${e(b.tax)}`, `  After tax           ${e(b.in - b.out - b.tax)}`, '',
-    'PERSONAL + CASH', `  In                  ${e(st.private.in)}`, `  Spent               ${e(st.private.out)}`, '',
-    'DEBTS (today)', `  I owe               ${e(dt.owe)}`, `  Owed to me          ${e(dt.owed)}`, '',
-    `DOCUMENTS: ${docs.length} files   TRANSACTIONS: ${tx.length}`, `BUSINESS TRANSACTIONS WITHOUT A DOCUMENT: ${noDoc.length}`,
-    ...noDoc.map((t) => `  ${t.date}  ${t.kind.padEnd(7)}  ${(t.amt / 100).toFixed(2).padStart(10)}  ${txTitle(t)}${t.party ? ' / ' + t.party : ''}${t.note ? ' / ' + t.note : ''}`),
+    ...yearLines(y),
+    'DEBTS (today)', `  I owe               ${eur(dt.owe)}`, `  Owed to me          ${eur(dt.owed)}`, '',
+    ...docCountLines(docs), `TRANSACTIONS: ${tx.length}`,
+    ...(unsorted ? [`! ${unsorted} document(s) are not sorted yet (folder 4). Sort them in the app: Docs > To sort.`] : []),
+    ...(waiting ? [`! ${waiting} imported bill(s) are still waiting for review and are NOT in this pack.`] : []),
+    '', ...noDocLines(tx),
   ].join('\r\n');
-  entries.push({ name: `Transactions ${y}.csv`, data: txCSV(tx) }, { name: `Summary ${y}.txt`, data: summary });
-  const zip = await makeZip(entries);
-  // date + time in the name, so a new pack is never mistaken for an older one with the same name
-  const n = new Date(), p2 = (v) => String(v).padStart(2, '0');
-  const made = `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())} ${p2(n.getHours())}${p2(n.getMinutes())}`;
-  const what = `${docs.length} document${docs.length === 1 ? '' : 's'} \u00B7 ${tx.length} transaction${tx.length === 1 ? '' : 's'}`;
-  toast(`${y} pack: ${what}`);
-  const ok = await shareFile(`Berix Ledger ${y} year-end (made ${made}).zip`, zip, 'application/zip');
-  if (ok) toast(`${y} pack ready \u2713 ${what}`);
+  entries.push({ name: `Transactions ${y}.csv`, data: txCSV(tx) }, { name: `Documents ${y}.csv`, data: docsIndexCSV(rows) }, { name: `Summary ${y}.txt`, data: summary });
+  const what = `${docs.length} document${docs.length === 1 ? '' : 's'} · ${tx.length} transaction${tx.length === 1 ? '' : 's'}`;
+  await sendZip(`Berix Ledger ${y} year-end (made ${nowStamp()}).zip`, entries, what);
+}
+
+/** everything in the app: all years, every document whatever its state, and what is linked to what */
+async function exportAll() {
+  toast('Collecting everything…');
+  await refreshDocs();
+  const { entries, rows } = packDocs(DOCS, (d) => 'Documents/' + (docStatus(d) === 'vault' ? (docDate(d).slice(0, 4) || 'No date') + '/' : '') + docFolder(d));
+  const bal = balances();
+  const accs = accsSorted(true);
+  const years = [...new Set(S.tx.map((t) => t.date.slice(0, 4)))].sort();
+  const byType = (ty) => accs.filter((a) => a.type === ty).reduce((s, a) => s + (bal[a.id] || 0), 0);
+  const summary = [
+    'BERIX LEDGER // EVERYTHING', `Made ${new Date().toLocaleString('en-GB')} · app ${APP_VERSION}`, '',
+    'ACCOUNTS (balance today)',
+    ...accs.map((a) => `  ${(a.name + (a.archived ? ' (archived)' : '')).padEnd(22)} ${(TYPE_LABEL[a.type] || '').padEnd(9)} ${eur(bal[a.id] || 0).padStart(16)}`),
+    `  ${'Business'.padEnd(32)} ${eur(byType('business')).padStart(16)}`, `  ${'Personal'.padEnd(32)} ${eur(byType('personal')).padStart(16)}`, `  ${'Cash'.padEnd(32)} ${eur(byType('cash')).padStart(16)}`,
+    `  ${'TOTAL'.padEnd(32)} ${eur(accs.reduce((s, a) => s + (bal[a.id] || 0), 0)).padStart(16)}`,
+    ...(S.settings.balStart ? [`  (balances count transactions from ${S.settings.balStart}; older ones count in reports only)`] : []), '',
+    ...years.flatMap(yearLines),
+    'DEBTS & LOANS',
+    ...(S.debts.length ? S.debts.map((d) => { const s = debtStats(d); return `  ${d.name.padEnd(22)} ${d.dir === 'owe' ? 'I owe    ' : 'owed to me'} left ${eur(s.left)} of ${eur(s.total)}`; }) : ['  none']), '',
+    'RECURRING',
+    ...(S.recurring.length ? S.recurring.map((r) => `  ${recTitle(r).padEnd(22)} ${(r.amt ? eur(r.amt) : '-').padStart(14)}  ${FREQ_LABEL[r.freq] || r.freq}  next ${r.nextDue}  ${accName(r.acc)}${r.to ? ' -> ' + accName(r.to) : ''}${r.active ? '' : '  (paused)'}`) : ['  none']), '',
+    ...docCountLines(DOCS), `TRANSACTIONS: ${S.tx.length}`, '',
+    ...noDocLines(S.tx),
+  ].join('\r\n');
+  entries.push({ name: 'Transactions (all).csv', data: txCSV(S.tx) }, { name: 'Documents.csv', data: docsIndexCSV(rows) }, { name: 'Summary.txt', data: summary });
+  await sendZip(`Berix Ledger everything (made ${nowStamp()}).zip`, entries, `${DOCS.length} documents · ${S.tx.length} transactions`);
 }
 
 /* ---------- full backup / restore ---------- */
@@ -333,6 +433,7 @@ Object.assign(ACT, {
     renderAttList();
   },
   yearPack: (el) => yearPack(el.dataset.y),
+  exportAll: () => exportAll(),
   backup: () => doBackup(true),
   download: () => doBackup(false),
   jsonBackup: () => jsonBackup(),

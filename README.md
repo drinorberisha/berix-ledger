@@ -48,6 +48,17 @@ You don't need to rebuild the APK for normal updates. The APK just opens the web
 Your data lives only on the phone. In **Settings** (gear icon, top right), tap **Back up now** and save the .zip to Google Drive. It includes all documents. The app reminds you every 7 days by default.
 **Restore backup** loads a backup file (.zip with documents, or older .json) onto a new phone.
 
+## Year-end pack and Export everything (v1.3.1)
+
+- **Year-end pack** (Docs or Reports → Year): every document of that year, filed by the date of the
+  transaction it is linked to. Files you added but did not sort yet go in "4 Not sorted yet", so
+  nothing is left out silently. Includes `Documents <year>.csv`, a list of which file belongs to
+  which transaction.
+- **Export everything** (Docs, bottom, or Settings → Backup): all years, every transaction, every
+  document (also unsorted, waiting for review and rejected ones), balances, debts and recurring
+  bills, in readable files. For checking everything on a computer. This is not a backup: to restore
+  the app use the normal backup.
+
 ## Paying yourself a salary (v1.3)
 
 Add → Transfer → from a business account to your personal account → pick **Salary**.

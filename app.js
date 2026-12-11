@@ -2,7 +2,7 @@
    All data stays on this device: ledger in localStorage, documents in IndexedDB. */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const KEY = 'berix-ledger';
 const DAY = 864e5;
 
@@ -499,6 +499,7 @@ function vSettings() {
     ${segOpt('backupEvery', st.backupEvery, [[7, '7 days'], [14, '14 days'], [30, '30 days']])}
     <button class="btn block" data-act="csv">Export CSV for accountant</button>
     <button class="btn block" data-act="jsonBackup">Data-only backup (.json, small)</button>
+    <button class="btn block" data-act="exportAll">Export everything to review (.zip, readable)</button>
     <p class="note" id="storageNote"></p>
   </section>
   <section class="card stack">
