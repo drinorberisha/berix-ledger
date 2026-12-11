@@ -6,9 +6,16 @@
 UI.review = 'pending';
 let IMP = null;
 
-const packInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.zip,application/zip,application/x-zip-compressed', hidden: true });
+// No `accept` filter: Android pickers grey out zips that the file provider labels with another type.
+// Several files may be picked: the unzipped pack (berix-import.json + the PDFs) works too.
+const packInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true });
 document.body.appendChild(packInput);
-packInput.addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) readPack(f); e.target.value = ''; });
+packInput.addEventListener('change', (e) => { const files = [...(e.target.files || [])]; if (files.length) readPack(files); e.target.value = ''; });
+const baseName = (p) => String(p).split('/').pop();
+async function isZipFile(f) {
+  const b = new Uint8Array(await f.slice(0, 2).arrayBuffer());
+  return b[0] === 0x50 && b[1] === 0x4b; // "PK"
+}
 
 function rvStatus(d) {
   if (d.rv.rejected) return 'rejected';
@@ -22,20 +29,31 @@ function reviewCounts() {
 const rvByImport = (importId) => DOCS.find((d) => d.rv && d.rv.importId === importId);
 
 /* ---------- reading the pack ---------- */
-async function readPack(file) {
-  toast('Opening ' + file.name + '…');
+async function readPack(files) {
   let entries;
-  try { entries = await readZip(file); } catch (e) { return toast('Could not open that zip file'); }
-  const byName = Object.fromEntries(entries.map((e) => [e.name, e.data]));
+  if (files.length === 1 && (await isZipFile(files[0]))) {
+    toast('Opening ' + files[0].name + '\u2026');
+    try { entries = await readZip(files[0]); } catch (e) { return toast('Could not open that zip file'); }
+  } else {
+    if (!files.some((f) => f.name === 'berix-import.json')) {
+      return toast(files.length === 1 ? 'Pick berix-import.zip, or all the unzipped files together' : 'Select berix-import.json together with the PDFs');
+    }
+    toast('Reading ' + files.length + ' files\u2026');
+    entries = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+  }
+  const byName = {};
+  entries.forEach((e) => { byName[e.name] = e.data; byName[baseName(e.name)] = byName[baseName(e.name)] || e.data; });
   if (!byName['berix-import.json']) return toast(byName['ledger.json'] ? 'That is a backup: restore it in Settings' : 'No bill list (berix-import.json) in this zip');
   let ix;
   try { ix = JSON.parse(new TextDecoder().decode(byName['berix-import.json'])); } catch (e) { return toast('The bill list in this zip is damaged'); }
   if (ix.format !== 'berix-bills' || !Array.isArray(ix.items)) return toast('This zip is not a Berix bill import');
   await refreshDocs();
   const have = new Set(DOCS.filter((d) => d.rv).map((d) => d.rv.importId));
-  const items = ix.items.filter((i) => !have.has(i.id) && byName[i.file]);
-  const skipped = ix.items.length - items.length;
-  if (!items.length) return toast(skipped ? `All ${skipped} bills were imported before` : 'No bills in this zip');
+  const fresh = ix.items.filter((i) => !have.has(i.id));
+  const items = fresh.filter((i) => byName[i.file] || byName[baseName(i.file)]);
+  const skipped = ix.items.length - fresh.length, missing = fresh.length - items.length;
+  if (!items.length) return toast(missing ? `The PDFs are missing: select berix-import.json and the PDFs together` : skipped ? `All ${skipped} bills were imported before` : 'No bills in this zip');
+  if (missing) toast(`${missing} PDF${missing > 1 ? 's were' : ' was'} not found and will be skipped`);
   const map = {};
   [...new Set(items.map((i) => i.account))].forEach((email) => { map[email] = guessAcc(email); });
   IMP = { items, files: byName, skipped, map };
@@ -82,7 +100,7 @@ async function doImport() {
   save();
   const now = Date.now();
   const docs = IMP.items.map((i) => {
-    const data = IMP.files[i.file];
+    const data = IMP.files[i.file] || IMP.files[baseName(i.file)];
     const mime = /\.pdf$/i.test(i.name) ? 'application/pdf' : /\.png$/i.test(i.name) ? 'image/png' : /\.jpe?g$/i.test(i.name) ? 'image/jpeg' : 'application/octet-stream';
     return {
       id: uid(), name: i.name, mime, size: data.length, blob: new Blob([data], { type: mime }),

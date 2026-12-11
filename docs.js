@@ -255,7 +255,8 @@ async function jsonBackup() {
 async function importBackup(file) {
   try {
     let obj, docsMeta = null, files = null;
-    if (/\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed') {
+    const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    if (/\.zip$/i.test(file.name) || /zip/.test(file.type) || (head[0] === 0x50 && head[1] === 0x4b)) {
       const entries = await readZip(file);
       const byName = Object.fromEntries(entries.map((e) => [e.name, e.data]));
       if (!byName['ledger.json']) throw new Error('no ledger.json');

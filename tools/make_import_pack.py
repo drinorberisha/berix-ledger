@@ -158,7 +158,7 @@ def main():
         cat = ('Client payment' if issued else 'Refund') if kind == 'income' else guess_cat(vendor, subject)
         item = {
             'id': hashlib.sha1(f.lower().encode()).hexdigest()[:12],
-            'file': 'files/' + os.path.basename(f), 'name': os.path.basename(f),
+            'file': os.path.basename(f), 'name': os.path.basename(f),
             'account': r['account'].strip().lower(), 'date': date,
             'vendor': vendor, 'short': short_vendor(vendor),
             'amount': abs(amount) if amount is not None else None, 'currency': cur,
